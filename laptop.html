@@ -2168,7 +2168,7 @@ const Printout = (() => {
             ${s.section === 'فتنك' ? `<div class="chips" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)"><span style="font-size:12px;color:var(--muted);align-self:center">نوع الفتنك:</span>
               <button class="chip ${!s.group ? 'on' : ''}" data-action="group" data-name="">الكل</button>${CONFIG.fittingGroups.map(g => `<button class="chip ${g === s.group ? 'on' : ''}" data-action="group" data-name="${g}">${g}</button>`).join('')}</div>` : ''}
           </div>
-          <div class="products">${list.slice(0, 120).map(i => {
+          <div class="products">${list.map(i => {
             const inCart = s.mode !== 'return' && s.cart.find(l => l.sku === i.sku);
             return `<button class="product" data-action="add" data-sku="${i.sku}">${photo(i, { zoom: false })}${inCart ? `<span class="in-cart">${inCart.qty}</span>` : ''}<b>${esc(i.name)}</b>
               <span class="stock"><span>الرئيسي <b class="${Core.isLow(i) ? 'low' : ''}">${i.main}</b></span><span>طيران <b class="${i.tayaran < 0 ? 'low' : ''}">${i.tayaran}</b></span></span><code style="margin:2px">${i.sku}</code></button>`;
