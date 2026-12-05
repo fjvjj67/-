@@ -487,12 +487,23 @@ body.readonly #main .panel-head .end > span { display: none; }
 [style*="#6a2a26"]{border-color:#f2aaa4 !important}
 .overlay{background:#0006 !important}
 </style>
+<style id="bigger-cards">
+.product b { font-size: 15px; }
+.product .stock { font-size: 14px; margin-top: 6px; }
+.product .stock b { font-size: 19px; }
+.product code { font-size: 13.5px; }
+.item-cell { min-width: 260px; }
+.item-cell .th, .item-cell .noph { width: 52px; height: 52px; }
+.item-cell .two b { font-size: 16px; }
+.item-cell .two code { font-size: 14px; color: var(--text); opacity: .75; }
+td .field.qty { font-size: 16px; }
+</style>
 </head>
 <body>
 <div class="topbar">
   <div class="brand"><b>AZAWI</b> · الرئيسي <button class="sync" id="syncPill" hidden></button></div>
   <nav class="tabs" id="tabs"><span class="pill" id="tabPill"></span>
-    <button data-tab="desk" class="on">١ · مكتب السحب</button>
+    <button data-tab="desk" class="on">١ · الرئيسي</button>
     <button data-tab="table">٢ · الجدول</button>
     <button data-tab="transfer">٣ · نقل من طيران <span class="count" id="transferCount"></span></button>
     <button data-tab="daftra">٤ · دفترة <span class="count" id="daftraCount"></span></button>
@@ -2233,7 +2244,7 @@ const Printout = (() => {
       if (s.mode === 'return') { s.returnSku = item.sku; return render({ focus: '#deskSearch' }); }
       const line = s.cart.find(l => l.sku === item.sku);
       if (line) line.qty++;
-      else s.cart.push({ sku: item.sku, qty: s.mode === 'in' ? (Core.suggestedTransfer(item) || 1) : 1 });
+      else s.cart.push({ sku: item.sku, qty: 1 });
       s.confirmShort = false;
       render({ focus: '#deskSearch' });
     },
@@ -2442,9 +2453,29 @@ const Printout = (() => {
               <td><button class="btn small green" data-action="moveOne" data-sku="${i.sku}" ${s.worker ? '' : 'disabled'}>نقل</button></td></tr>`).join('')}</tbody></table></div>`
             : Core.allItems().length ? '<div class="all-good">✓ كلشي زين بالرئيسي، ماكو شي يحتاج نقل</div>' : '<div class="empty">ماكو مواد بعد.</div>'}
         </div>
+        ${this.allHtml(need)}
         ${buy.length ? `<div class="panel"><div class="panel-head"><h3>قليلة وماكو منها بطيران</h3><span class="tag bad">${buy.length}</span><div class="end"><button class="btn" data-action="purchaseList">⬇ قائمة شراء</button></div></div>
           <table><tbody>${buy.map(i => `<tr><td>${itemCell(i)}</td><td>الرئيسي <b class="low">${i.main}</b> / ${i.min}</td><td>طيران <b>0</b></td><td>طلع بالأسبوع ${Core.weeklyOut(i.sku)}</td></tr>`).join('')}</tbody></table></div>` : ''}
       </div>`;
+    },
+
+    /** All items of طيران (no counts yet): pick one, type the number, «نقل». */
+    allHtml(need) {
+      const s = this.s, above = new Set(need.map(i => i.sku)), show = s.show || 40;
+      let list = s.section && s.section !== 'الكل' ? Core.allItems().filter(i => i.section === s.section) : Core.allItems();
+      list = Core.search(s.query, list.filter(i => !above.has(i.sku)));
+      return `<div class="panel"><div class="panel-head"><h3>كل مواد طيران</h3><span class="tag ok">${list.length} مادة</span>
+          <span style="color:var(--muted);font-size:12.5px;margin-inline-start:10px">اختار العامل فوگ، اكتب العدد واضغط «نقل»</span></div>
+        <div class="panel-head" style="display:block;border-top:0;padding-top:0"><div class="chips">${sectionChips(s.section || 'الكل', 'section')}</div></div>
+        ${list.length ? `<div class="scroll"><table>
+          <thead><tr><th>المادة</th><th>المكان</th><th>القسم</th><th>طيران</th><th>العدد</th><th></th></tr></thead>
+          <tbody>${list.slice(0, show).map(i => `<tr>
+            <td>${itemCell(i)}</td><td>${locTag(i)}</td><td style="color:var(--muted)">${esc(i.section)}</td>
+            <td><b style="font-size:19px">${i.tayaran}</b></td>
+            <td><input class="field qty" type="number" min="1" ${Core.negativeTayaran() ? '' : `max="${i.tayaran}"`} id="ta-${i.sku}" data-enter="moveOne" data-sku="${i.sku}" placeholder="كم" style="width:90px;color:var(--ok)"></td>
+            <td><button class="btn small green" data-action="moveOne" data-sku="${i.sku}" ${s.worker ? '' : 'disabled'}>نقل</button></td></tr>`).join('')}</tbody></table></div>
+          ${list.length > show ? `<div class="more"><button class="btn" data-action="more">عرض ${Math.min(40, list.length - show)} بعد (من ${list.length})</button></div>` : ''}`
+          : '<div class="empty">ماكو نتيجة</div>'}</div>`;
     },
 
     /** Take quantities from the boxes (clamped to 1…طيران). */
@@ -2471,7 +2502,20 @@ const Printout = (() => {
 
     actions: {
       worker: d => { transfer.syncQuantities(); transfer.s.worker = d.worker; render(); },
-      moveOne: d => { transfer.syncQuantities(); const i = Core.item(d.sku); if (transfer.move([i])) UI.toast(`✓ نقل ${i.name} من طيران ← الرئيسي`); render(); },
+      moveOne: d => {
+        transfer.syncQuantities();
+        const i = Core.item(d.sku), box = $('#ta-' + d.sku);
+        if (box) {
+          const q = int(box.value);
+          if (!q) { box.focus(); return UI.toast('اكتب العدد أول', 'bad'); }
+          const res = Core.transfer({ who: transfer.s.worker, sku: d.sku, qty: q, source: SOURCE });
+          if (!res.ok) return UI.toast(res.error, 'bad');
+          UI.toast(`✓ نقل ${q} × ${i.name} من طيران ← الرئيسي`); return render();
+        }
+        if (transfer.move([i])) UI.toast(`✓ نقل ${i.name} من طيران ← الرئيسي`); render();
+      },
+      section: d => { transfer.s.section = d.name; transfer.s.show = 40; render(); },
+      more: () => { transfer.s.show = (transfer.s.show || 40) + 40; render(); },
       moveAll: () => { transfer.syncQuantities(); const n = transfer.move(transfer.selected()); transfer.s.excluded.clear(); UI.toast(`✓ انسجل نقل ${n} مادة من طيران ← الرئيسي`); render(); },
       /* printable list with photos: the print window offers «Save as PDF» or paper */
       printList: () => {
@@ -2588,6 +2632,7 @@ const Printout = (() => {
       <span>تحتاج نقل <b style="color:var(--bad)">${need}</b></span><span>تنتظر دفترة <b style="color:var(--warn)">${pending}</b></span>`;
     $('#transferCount').textContent = need || '';
     $('#daftraCount').textContent = pending || '';
+    requestAnimationFrame(moveTabPill);
   }
 
   function moveTabPill() {
