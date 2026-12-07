@@ -2048,10 +2048,19 @@ const Scanner = (() => {
   /* ======================= 4. views ===================================== */
 
   /* ---------- سحب: one slip for one item or many ---------- */
+  /** Redraw #view without the sideways chip rows (sections, fitting types) jumping back to their start. */
+  function keepChipScroll(draw) {
+    const before = [...document.querySelectorAll('#view .chips')].map(c => c.scrollLeft);
+    draw();
+    document.querySelectorAll('#view .chips').forEach((c, k) => { if (before[k]) c.scrollLeft = before[k]; });
+  }
+
   const withdraw = {
     get s() { return state.withdraw; },
 
-    render() {
+    render() { keepChipScroll(() => this.draw()); },
+
+    draw() {
       const s = this.s, total = s.cart.reduce((a, l) => a + l.qty, 0);
       if (RO()) return this.renderViewOnly();
       $('#view').innerHTML = `
