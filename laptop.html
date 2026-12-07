@@ -1086,22 +1086,52 @@ const Core = (() => {
 
   /* ---------- search --------------------------------------------------- */
 
-  /* Name, SKU, barcode or location. Arabic digits, spaces and dashes are
-     ignored, so "٦*١/٨", "ft064" and "64" all work. */
+  /* Name, SKU, barcode or location. Words can be typed in any order and in part:
+     "25 حديد", "سكو 25" and "كاربيد22" all work. A number on its own ("25") matches
+     that size exactly in the name (not 250, not barcodes). Arabic digits work, and
+     ة/ه, ى/ي, أ/إ/آ/ا count as the same letter. */
   const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
-  function normalize(s) {
+  function fold(s) {
     return String(s).toLowerCase()
       .replace(/[٠-٩]/g, d => ARABIC_DIGITS.indexOf(d))
+      .replace(/[ً-ْـ]/g, '')
       .replace(/\\/g, '/')
-      .replace(/[\s\-_]+/g, '')
       .replace(/[أإآ]/g, 'ا')
-      .replace(/ة/g, 'ه');
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي');
   }
+  function normalize(s) { return fold(s).replace(/[\s\-_]+/g, ''); }
+  /** Split into words; letters and numbers stuck together ("كاربيد22") become two words. */
+  function words(s) {
+    return fold(s).replace(/(\d)([ء-ي])/g, '$1 $2').replace(/([ء-ي])(\d)/g, '$1 $2')
+      .split(/[\s\-_,،]+/).filter(Boolean);
+  }
+  const NUM = /^\d+(\.\d+)?$/;
   let searchIndex = [];
   function buildSearchIndex() {
-    searchIndex = items.map(i => ({ item: i, key: normalize([i.name, i.sku, i.barcode, i.location].join(' ')) }));
+    searchIndex = items.map((i, n) => {
+      const name = fold(i.name);
+      return {
+        item: i, n,
+        key: normalize([i.name, i.sku, i.barcode, i.location].join(' ')),
+        text: normalize([i.name, i.sku, i.location].join(' ')),
+        nums: new Set(name.match(/\d+(\.\d+)?/g) || []),
+        nameWords: words(i.name),
+        skuLetters: normalize(i.sku).replace(/\d+$/, ''),
+        skuNumber: Number((normalize(i.sku).match(/\d+$/) || [''])[0]),
+      };
+    });
   }
-  /** Exact barcode / SKU match first, then anything containing the text. */
+  function score(x, toks) {
+    let s = 0;
+    toks.forEach((t, k) => {
+      if (x.nameWords.includes(t)) s += 3;                       // whole word
+      else if (x.nameWords.some(w => w.startsWith(t))) s += 2;   // start of a word
+      if (k === 0 && x.nameWords[0] && x.nameWords[0].startsWith(t)) s += 2;
+    });
+    return s;
+  }
+  /** Exact barcode / SKU match first, then items that contain every word, best first. */
   function search(query, within = items) {
     const q = normalize(query);
     if (!q) return within;
@@ -1109,7 +1139,16 @@ const Core = (() => {
     const skuNumber = /^\d{1,3}$/.test(q) ? q.padStart(3, '0') : null;
     const exact = within.find(i => i.barcode === q || normalize(i.sku) === q ||
       (skuNumber && normalize(i.sku).replace(/\d+$/, '') + skuNumber === normalize(i.sku)));
-    const hits = searchIndex.filter(x => allowed.has(x.item) && x.key.includes(q)).map(x => x.item);
+    const toks = words(query);
+    const matches = x => toks.every(t => NUM.test(t)
+      ? x.nums.has(t) || (t.length >= 4 && x.key.includes(t))  // size, or part of a barcode
+        || (x.skuNumber === Number(t) && toks.some(a => !NUM.test(a) && a.length >= 2 && x.skuLetters === normalize(a)))  // "ft 64"
+      : x.text.includes(normalize(t)));
+    let hits = !toks.length ? [] : searchIndex.filter(x => allowed.has(x.item) && matches(x))
+      .map(x => ({ x, s: score(x, toks) }))
+      .sort((a, b) => b.s - a.s || a.x.n - b.x.n)
+      .map(h => h.x.item);
+    if (!hits.length) hits = searchIndex.filter(x => allowed.has(x.item) && x.key.includes(q)).map(x => x.item);
     return exact ? [exact, ...hits.filter(i => i !== exact)] : hits;
   }
   /** Strict lookup for scanners: exact barcode or exact SKU only. */

@@ -1144,7 +1144,7 @@ const Core = (() => {
       ? x.nums.has(t) || (t.length >= 4 && x.key.includes(t))  // size, or part of a barcode
         || (x.skuNumber === Number(t) && toks.some(a => !NUM.test(a) && a.length >= 2 && x.skuLetters === normalize(a)))  // "ft 64"
       : x.text.includes(normalize(t)));
-    let hits = searchIndex.filter(x => allowed.has(x.item) && matches(x))
+    let hits = !toks.length ? [] : searchIndex.filter(x => allowed.has(x.item) && matches(x))
       .map(x => ({ x, s: score(x, toks) }))
       .sort((a, b) => b.s - a.s || a.x.n - b.x.n)
       .map(h => h.x.item);
