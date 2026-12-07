@@ -2064,9 +2064,8 @@ const Scanner = (() => {
             : '<div class="empty">امسح المادة، أو اكتب اسمها أو الـ SKU.<br>مادة وحدة أو عشرة، كلها هنا وتحفظها مرة وحدة.</div>'}
           ${s.cart.length > 1 ? `<div class="cart-total"><span>${s.cart.length} مادة</span><span>${total} قطعة</span></div>` : ''}
         </div>
-        <div class="section-head"><b>${s.browse ? 'اختار من الصور' : 'آخر الحركات'}</b>
-          <button class="pill ${s.browse ? 'out' : 'good'}" data-action="toggleBrowse">${s.browse ? 'سكّر الصور' : '🖼 اختار من الصور'}</button></div>
-        ${s.browse ? this.browseHtml() : Core.allMoves().slice(0, 3).map(m => moveRow(m)).join('')}`;
+        <div class="section-head"><b>اختار من الصور</b></div>
+        ${this.browseHtml()}`;
       $('#bottom').innerHTML = s.cart.length
         ? `<button class="btn small" data-action="clear">إلغاء</button>
            <button class="btn primary" data-action="save" ${s.worker ? '' : 'disabled'}>${s.worker ? `حفظ السحب لـ${esc(s.worker)} (${total})` : 'اختار منو ياخذ'}</button>`
@@ -2111,14 +2110,13 @@ const Scanner = (() => {
       drawResults('q', s.query, s.highlighted);
     },
 
-    /** View-only: search and photos to look up stock; nothing to save. */
+    /** View-only: search and the photos straight away (the moves are in السجل); nothing to save. */
     renderViewOnly() {
       const s = this.s;
       $('#view').innerHTML = `
         ${searchBox({ id: 'q', value: s.query, placeholder: 'امسح أو اكتب الاسم أو SKU حتى تشوف الرصيد' })}
-        <div class="section-head"><b>${s.browse ? 'اختار من الصور' : 'آخر حركاتك'}</b>
-          <button class="pill ${s.browse ? 'out' : 'good'}" data-action="toggleBrowse">${s.browse ? 'سكّر الصور' : '🖼 الصور'}</button></div>
-        ${s.browse ? this.browseHtml() : Core.allMoves().filter(m => m.type !== 'edit').slice(0, 5).map(m => moveRow(m)).join('') || '<div class="empty">ماكو حركات باسمك بعد.</div>'}`;
+        <div class="section-head"><b>اختار من الصور</b></div>
+        ${this.browseHtml()}`;
       $('#bottom').innerHTML = '';
       this.bindSearch();
     },
