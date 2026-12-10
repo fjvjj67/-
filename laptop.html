@@ -1054,6 +1054,24 @@ const Core = (() => {
     return { ok: true, count: done.length };
   }
 
+  /**
+   * Undo a «نزلت بدفترة» mark for these moves (one item picked by mistake).
+   * The moves go back to the pending list; the voucher history gets a minus row
+   * (count and qty below zero) so the change stays visible.
+   */
+  function unmarkIds({ kind, voucher, ids, at = Date.now() }) {
+    const ro = refuseIfReadOnly(); if (ro) return ro;
+    const no = String(voucher || '').trim();
+    const done = (ids || []).map(moveById).filter(m => m && m.type === kind && m.daftra && m.daftra.voucher === no);
+    if (!done.length) return fail('هاي المادة مو نازلة بهذا الإذن');
+    done.forEach(m => { delete m.daftra; });
+    const qty = done.reduce((s, m) => s + m.qty, 0);
+    vouchers.unshift({ voucher: no, at, kind, count: -done.length, qty: -qty });
+    announce({ op: 'undaftra', kind, voucher: no, at, ids: done.map(m => m.id) });
+    changed();
+    return { ok: true, count: done.length, qty };
+  }
+
   /* ---------- replay (sync.js) ----------------------------------------- */
 
   /**
@@ -1074,6 +1092,7 @@ const Core = (() => {
         case 'edit':     return editItem(op, { id: op.id, at: op.at });
         case 'undo':     return undo(op.moveId, { ignoreWindow: true, token: op.token });
         case 'daftra':   return markIds(op);
+        case 'undaftra': return unmarkIds(op);
         default:         return fail('عملية مو معروفة');
       }
     } finally {
@@ -1168,7 +1187,7 @@ const Core = (() => {
     returnedQty, remaining, openWithdrawals,
     weeklyOut, daysOfCover, isLow, needsTransfer, needsPurchase, suggestedTransfer,
     withdraw, transfer, addStock, setStock, adjustDelta, returnGoods, editItem, undo, canUndo, undoBlocker,
-    daftraPending, markEnteredInDaftra, daftraVouchers, pendingDaftraCount,
+    daftraPending, markEnteredInDaftra, unmarkIds, daftraVouchers, pendingDaftraCount,
     search, findByBarcode, normalize,
   };
 })();
@@ -1289,6 +1308,7 @@ const Sync = (() => {
       case 'withdraw': return op.lines.some(l => m(l.id));
       case 'undo':     return !!(m(op.moveId) && m(op.moveId).undone);
       case 'daftra':   return op.ids.every(id => m(id) && m(id).daftra);
+      case 'undaftra': return false;            // the server ignores it if it was already done
       default:         return !!m(op.id);
     }
   }
@@ -2152,7 +2172,7 @@ const Printout = (() => {
     desk: { mode: 'out', worker: null, reason: null, cart: [], query: '', section: 'الكل', group: '', lowOnly: false, returnSku: null, confirmShort: false },
     table: { query: '', filter: 'all', section: 'الكل', worker: WORKERS[0], show: 40, flash: null, confirmSku: null },
     transfer: { query: '', worker: null, qty: {}, excluded: new Set() },
-    daftra: { excluded: { out: new Set(), in: new Set(), return: new Set(), add: new Set(), adjust: new Set() }, voucher: '', open: null, menu: false },
+    daftra: { excluded: { out: new Set(), in: new Set(), return: new Set(), add: new Set(), adjust: new Set() }, voucher: '', open: null, menu: false, vopen: null, sure: null },
   };
 
   /** Search boxes redraw once typing pauses (not on every key), so typing stays smooth. */
@@ -2578,7 +2598,7 @@ const Printout = (() => {
     get s() { return state.daftra; },
 
     html() {
-      const s = this.s, groups = Core.daftraPending(), pending = Core.pendingDaftraCount(), last = Core.daftraVouchers()[0];
+      const s = this.s, groups = Core.daftraPending(), pending = Core.pendingDaftraCount(), last = Core.daftraVouchers().find(v => v.count > 0);
       const colour = { out: 'var(--bad)', in: 'var(--ok)', return: 'var(--blue)', add: '#f0a6dc', adjust: '#f0a6dc' };
       const tagClass = { out: 'bad', in: 'ok', return: 'blue', add: 'pink', adjust: 'pink' };
       const help = {
@@ -2613,10 +2633,37 @@ const Printout = (() => {
             }).join('')}</tbody></table></div>`;
         }).join('')}
         <div class="panel"><div class="panel-head"><h3>الإذونات اللي نزلت</h3></div>
-          <table><thead><tr><th>رقم الإذن بدفترة</th><th>النوع</th><th>متى</th><th>الحركات</th><th>القطع</th></tr></thead>
-          <tbody>${Core.daftraVouchers().slice(0, 12).map(v => `<tr><td><b>#${esc(v.voucher)}</b></td><td><span class="tag ${tagClass[v.kind]}">${CONFIG.daftraVouchers[v.kind].title}</span></td><td>${UI.day(v.at)} ${UI.time(v.at)}</td><td>${v.count}</td><td>${v.qty}</td></tr>`).join('')}</tbody></table>
-          <div class="panel-note">الطريقة: تشوف الجدول (أو تنزّل Excel من الزر فوگ)، تسوي الإذن بدفترة، تكتب رقمه هنا، وتضغط «نزلت بدفترة». الحركات تتعلّم ✓ وتختفي من القائمة. وأي حركة جديدة تطلع هنا محددة لحد ما تنزلها.</div></div>
+          <table><thead><tr><th>رقم الإذن بدفترة</th><th>النوع</th><th>متى</th><th>الحركات</th><th>القطع</th><th></th></tr></thead>
+          <tbody>${Core.daftraVouchers().slice(0, 12).map(v => this.voucherRow(v, tagClass, colour)).join('')}</tbody></table>
+          <div class="panel-note">الطريقة: تشوف الجدول (أو تنزّل Excel من الزر فوگ)، تسوي الإذن بدفترة، تكتب رقمه هنا، وتضغط «نزلت بدفترة». الحركات تتعلّم ✓ وتختفي من القائمة. وأي حركة جديدة تطلع هنا محددة لحد ما تنزلها.<br>إذا علّمت مادة غلط: اضغط «المواد» جنب الإذن، وبعدين «↩ تراجع» جنب المادة. ترجع للانتظار فوگ، وامسحها من الإذن بدفترة هم.</div></div>
       </div>`;
+    },
+
+    /** Moves of one voucher that are still marked with it, one row per item. */
+    voucherItems(v) {
+      const rows = {};
+      Core.allMoves().filter(m => m.type === v.kind && !m.undone && m.daftra && m.daftra.voucher === v.voucher && m.daftra.at === v.at)
+        .forEach(m => {
+          const r = rows[m.sku] || (rows[m.sku] = { sku: m.sku, qty: 0, who: new Set(), ids: [] });
+          r.qty += v.kind === 'adjust' ? Core.adjustDelta(m) : m.qty; r.who.add(m.who); r.ids.push(m.id);
+        });
+      return Object.values(rows).sort((a, b) => Math.abs(b.qty) - Math.abs(a.qty));
+    },
+
+    /** One line of «الإذونات اللي نزلت»; a minus line is an undo (تراجع). */
+    voucherRow(v, tagClass, colour) {
+      const s = this.s, key = `${v.kind}|${v.voucher}|${v.at}`, back = v.count < 0;
+      const head = `<tr><td><b>#${esc(v.voucher)}</b></td><td><span class="tag ${tagClass[v.kind]}">${CONFIG.daftraVouchers[v.kind].title}</span>${back ? ' <span class="tag warn">↩ تراجع</span>' : ''}</td><td>${UI.day(v.at)} ${UI.time(v.at)}</td><td><bdi dir="ltr">${v.count}</bdi></td><td><bdi dir="ltr">${v.qty}</bdi></td>
+        <td>${back ? '' : `<button class="btn small" data-action="vopen" data-key="${esc(key)}">${s.vopen === key ? 'إخفاء' : 'المواد'}</button>`}</td></tr>`;
+      if (back || s.vopen !== key) return head;
+      const rows = this.voucherItems(v);
+      if (!rows.length) return head + `<tr class="detail"><td></td><td colspan="5">ماكو مواد باقية بهذا الإذن (رجعت كلها، أو أقدم من 60 يوم)</td></tr>`;
+      return head + rows.map(r => {
+        const i = Core.item(r.sku), sure = s.sure === key + '|' + r.sku;
+        return `<tr class="detail"><td></td><td colspan="2">${i ? itemCell(i) : esc(r.sku)}</td>
+          <td style="font-size:16px;font-weight:800;color:${colour[v.kind]}">${v.kind === 'adjust' && r.qty > 0 ? '+' : ''}${r.qty}</td><td>${[...r.who].filter(Boolean).map(UI.worker).join(' ')}</td>
+          <td><button class="btn small ${sure ? 'red' : ''}" data-action="unmark" data-key="${esc(key)}" data-sku="${r.sku}">${sure ? 'متأكد؟ رجّعها' : '↩ تراجع'}</button></td></tr>`;
+      }).join('');
     },
 
     bind() {},
@@ -2626,6 +2673,20 @@ const Printout = (() => {
       exportAll: () => { daftra.s.menu = false; render(); Exports.allMoves(); },
       exportPending: () => { daftra.s.menu = false; render(); Exports.pendingDaftra(); },
       details: d => { daftra.s.open = daftra.s.open === d.key ? null : d.key; render(); },
+      vopen: d => { daftra.s.vopen = daftra.s.vopen === d.key ? null : d.key; daftra.s.sure = null; render(); },
+      unmark: d => {
+        const s = daftra.s, sureKey = d.key + '|' + d.sku;
+        if (s.sure !== sureKey) { s.sure = sureKey; return render(); }   // first press asks, second press does it
+        s.sure = null;
+        const v = Core.daftraVouchers().find(x => `${x.kind}|${x.voucher}|${x.at}` === d.key);
+        const row = v && daftra.voucherItems(v).find(r => r.sku === d.sku);
+        if (!row) { render(); return UI.toast('هاي المادة مو نازلة بهذا الإذن', 'bad'); }
+        const res = Core.unmarkIds({ kind: v.kind, voucher: v.voucher, ids: row.ids });
+        if (!res.ok) { render(); return UI.toast(res.error, 'bad'); }
+        const i = Core.item(d.sku);
+        UI.toast(`↩ ${i ? i.name : d.sku} رجعت للانتظار. امسحها من إذن دفترة #${v.voucher} هم`, 'warn');
+        render();
+      },
       entered: d => {
         const s = daftra.s;
         s.voucher = $('#voucher-' + d.kind).value;
